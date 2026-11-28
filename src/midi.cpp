@@ -319,7 +319,7 @@ static void HandleControlChange(byte channel, byte data1, byte data2) {
 					if (channel == voice1Channel || channel == voice2Channel || channel == voice3Channel) {
 						pedal_adapter.set_pedal(channel, data2 >= 64);
 					} else {
-						for (int c = 0; c < 16; c++) {
+						for (int c = 1; c <= 16; c++) {
 							pedal_adapter.set_pedal(c, data2 >= 64); // it's the master channel - send pedal to all
 						}
 					}

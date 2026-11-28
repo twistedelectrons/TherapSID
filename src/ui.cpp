@@ -8,6 +8,7 @@
 #include "globals.h"
 #include "asid.h"
 #include "sid.h"
+#include "ui_buttons.h"
 
 // active sensing
 #include "midi.h"
@@ -22,8 +23,10 @@ void saveFilterSetup() {
 	EEPROM.update(EEPROM_ADDR_SID1_RANGE, sid_chips[0].get_filtersetup_range());
 	EEPROM.update(EEPROM_ADDR_SID2_OFFSET, sid_chips[1].get_filtersetup_offset());
 	EEPROM.update(EEPROM_ADDR_SID2_RANGE, sid_chips[1].get_filtersetup_range());
+#if SIDCHIPS > 2
 	EEPROM.update(EEPROM_ADDR_SID3_OFFSET, sid_chips[2].get_filtersetup_offset());
 	EEPROM.update(EEPROM_ADDR_SID3_RANGE, sid_chips[2].get_filtersetup_range());
+#endif
 }
 
 void ui_loop() {
@@ -70,6 +73,8 @@ void ui_loop() {
 }
 
 void ui_tick() {
+	ui_buttons_tick();
+
 	if (shape1Pressed) {
 		shape1PressedTimer++;
 	}
@@ -195,3 +200,5 @@ void ui_tick() {
 }
 
 void force_display_update() { ui_display_controller.force_update(); }
+
+void show_temp_display(int digit0, int digit1, int time) { ui_display_controller.temp_7seg(digit0, digit1, time); }

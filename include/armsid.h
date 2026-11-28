@@ -1,5 +1,7 @@
 #pragma once
 extern void armsidConfigChip(byte chip, bool save_to_flash);
+extern void armsidSetChipEmulationRuntime(byte chip, byte emulation);
+extern void armsidSetAllChipEmulationRuntime(byte emulation);
 extern void arm2SidSetSidFmMode(bool isFM);
 
 // Raw representation, one SID in each nibble

@@ -3,6 +3,20 @@
 #include <Arduino.h>
 
 #define SIDCHIPS 2 // Normal case, 2 SIDs
+#define TESID_SID1_ENABLED 1
+#define TESID_SID1_CS_HOLD_US 25
+#define TESID_SID2_ENABLED 1
+#define TESID_SID2_CS_HOLD_US 25
+#define TESID_WAVEFORM_ALT_STAGE1_REGISTER 31
+#define TESID_WAVEFORM_ALT_STAGE2_REGISTER 30
+#define TESID_WAVEFORM_ALT_STAGE3_REGISTER 29
+#define TESID_WAVEFORM_ALT_STAGE1_VALUE 'T'
+#define TESID_WAVEFORM_ALT_STAGE2_VALUE 'Q'
+#define TESID_WAVEFORM_ALT_CMD_BASE 0xC0
+#define TESID_FILTER_MODE_REGISTER 28
+#define TESID_FILTER_MODE_CMD_BASE 0xE0
+#define TESID_FILTER_MODE_NORMAL 0
+#define TESID_FILTER_MODE_SRR 1
 // #define SIDCHIPS 3 // Used for ARM2SID with third SID connected. See note:
 /*
   To make third SID work the following patch needs to be done:
@@ -42,6 +56,8 @@
 void sidReset();
 void init1MhzClock();
 void sidSend(byte address, byte data);
+void sidSendTesidWaveformAlternates(byte alternates);
+void sidSendTesidFilterMode(byte mode);
 
 class Sid {
   public:

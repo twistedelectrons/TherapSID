@@ -271,7 +271,7 @@ void Sid::send(size_t index, int data) {
 	// Latch data
 	PORTD = tmpPD_withData;
 
-	// Prevent interrupts during CS to not hold too long
+	// Prevent interrupts during CS so the socket timing stays deterministic.
 	ATOMIC_BLOCK(ATOMIC_FORCEON) {
 		// Wait for clock to go low
 		while ((PIND & 0x80) == 0x80)
@@ -284,6 +284,20 @@ void Sid::send(size_t index, int data) {
 		// Wait for clock to go low
 		while ((PIND & 0x80) == 0x80)
 			;
+		uint8_t tesid_cs_hold_us = 0;
+#if TESID_SID1_ENABLED
+		if (chip_enable_bit == 2) {
+			tesid_cs_hold_us = TESID_SID1_CS_HOLD_US;
+		}
+#endif
+#if TESID_SID2_ENABLED
+		if (chip_enable_bit == 6) {
+			tesid_cs_hold_us = TESID_SID2_CS_HOLD_US;
+		}
+#endif
+		if (tesid_cs_hold_us > 0) {
+			delayMicroseconds(tesid_cs_hold_us);
+		}
 		// Disable the SID chip
 		PORTD = tmpPD_withData;
 	}
@@ -302,6 +316,36 @@ void Sid::send_update_immediate(byte index, byte data) {
 		registers_sent[index] = registers[index] = data;
 	}
 	send(index, data);
+}
+
+static void sendTesidWaveformAlternatesToChip(byte chip, byte alternates) {
+	sid_chips[chip].send_update_immediate(TESID_WAVEFORM_ALT_STAGE1_REGISTER, TESID_WAVEFORM_ALT_STAGE1_VALUE);
+	sid_chips[chip].send_update_immediate(TESID_WAVEFORM_ALT_STAGE2_REGISTER, TESID_WAVEFORM_ALT_STAGE2_VALUE);
+	sid_chips[chip].send_update_immediate(TESID_WAVEFORM_ALT_STAGE3_REGISTER, TESID_WAVEFORM_ALT_CMD_BASE | alternates);
+}
+
+static void sendTesidFilterModeToChip(byte chip, byte mode) {
+	sid_chips[chip].send_update_immediate(TESID_FILTER_MODE_REGISTER, TESID_FILTER_MODE_CMD_BASE | mode);
+}
+
+void sidSendTesidWaveformAlternates(byte alternates) {
+	alternates &= 0x0f;
+#if TESID_SID1_ENABLED
+	sendTesidWaveformAlternatesToChip(0, alternates);
+#endif
+#if TESID_SID2_ENABLED && SIDCHIPS > 1
+	sendTesidWaveformAlternatesToChip(1, alternates);
+#endif
+}
+
+void sidSendTesidFilterMode(byte mode) {
+	mode &= 0x01;
+#if TESID_SID1_ENABLED
+	sendTesidFilterModeToChip(0, mode);
+#endif
+#if TESID_SID2_ENABLED && SIDCHIPS > 1
+	sendTesidFilterModeToChip(1, mode);
+#endif
 }
 
 byte Sid::get_current_register(byte index) { return registers[index]; }

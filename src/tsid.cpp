@@ -159,6 +159,29 @@ void setup() {
 		value = EEPROM_FORMAT_VERSION_V4;
 		EEPROM.put(EEPROM_ADDR_VERSION, value);
 	}
+	if (value == EEPROM_FORMAT_VERSION_V4) {
+		// Convert from V4 to V5: preset extra byte now stores separate
+		// TESID saw/triangle/square alternate bits instead of one triangle mode.
+		for (byte i = PRESET_NUMBER_MIN; i <= PRESET_NUMBER_MAX; i++) {
+			byte extra = EEPROM.read(EEPROM_ADDR_PRESET_EXTRA_BYTE(i));
+			byte oldTriangleMode = (extra >> 3) & 0x03;
+			byte alternates = 0;
+			if (oldTriangleMode == 1) {
+				alternates |= TESID_ALT_TRIANGLE_NES;
+			} else if (oldTriangleMode == 2) {
+				alternates |= TESID_ALT_SAW_SINE;
+			}
+
+			byte migrated = extra & 0x07;
+			migrated |= (alternates & 0x07) << 3;
+			migrated |= ((extra >> 5) & 0x01) << 6;
+			migrated |= ((extra >> 6) & 0x01) << 7;
+			EEPROM.update(EEPROM_ADDR_PRESET_EXTRA_BYTE(i), migrated);
+		}
+
+		value = EEPROM_FORMAT_VERSION_V5;
+		EEPROM.put(EEPROM_ADDR_VERSION, value);
+	}
 
 	// are we holding reset (to reset globals)?
 	mux(7);
