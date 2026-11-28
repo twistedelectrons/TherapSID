@@ -1,3 +1,3 @@
 #pragma once
-static const int version = 3;
-static const int versionDecimal = 2;
+static const int version = 4;
+static const int versionDecimal = 0;

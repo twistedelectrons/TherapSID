@@ -19,6 +19,13 @@ static byte scale100(int input) {
 	return input;
 }
 
+static byte srrDisplayBitDepth(byte resonance) {
+	if (resonance > 15)
+		resonance = 15;
+
+	return 16 - resonance;
+}
+
 void UiDisplayController::temp_7seg(int digit0, int digit1, int time) {
 	last_changed_digit0 = digit0;
 	last_changed_digit1 = digit1;
@@ -302,8 +309,13 @@ void UiDisplayController::update_7seg(int preset_number, const Preset& preset, c
 	if (preset.cutoff != old_preset.cutoff)
 		show_changed(scale100(preset.cutoff));
 
-	if (preset.resonance_base != old_preset.resonance_base)
-		show_changed(preset.resonance_base);
+	if (preset.resonance_base != old_preset.resonance_base) {
+		if (preset.tesid_srr) {
+			show_changed(srrDisplayBitDepth(preset.resonance_base));
+		} else {
+			show_changed(preset.resonance_base);
+		}
+	}
 
 	if (preset.arp_speed_base != old_preset.arp_speed_base)
 		show_changed(scale100(1023 - 4 * preset.arp_speed_base));

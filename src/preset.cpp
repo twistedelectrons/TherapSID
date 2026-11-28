@@ -1,11 +1,15 @@
 #include <EEPROM.h>
 #include <TimerOne.h>
 
+#include "armsid.h"
 #include "isr.h"
 #include "preset.h"
 #include "midi.h"
 #include "util.hpp"
 #include "globals.h"
+
+static constexpr uint8_t kPresetFatModeMask = 0x07;
+static constexpr uint8_t kPresetTesidNoiseAltMask = 0x08;
 
 static FilterMode uint2FilterMode(uint8_t i) {
 	if (i < 8) {
@@ -16,11 +20,20 @@ static FilterMode uint2FilterMode(uint8_t i) {
 }
 
 static FatMode uint2FatMode(uint8_t i) {
+	i &= kPresetFatModeMask;
 	if (i < 6) {
 		return static_cast<FatMode>(i);
 	} else {
 		return FatMode::UNISONO;
 	}
+}
+
+static SidModel uint1SidModel(uint8_t i) { return i == 0 ? SidModel::MOS8580 : SidModel::MOS6581; }
+
+static bool uint1Bool(uint8_t i) { return i != 0; }
+
+static byte sidModelToArmsidEmulation(SidModel model) {
+	return model == SidModel::MOS6581 ? ARMSID_EMULATION_6581 : ARMSID_EMULATION_8580;
 }
 
 //
@@ -55,6 +68,8 @@ void setNextFilterMode() {
 			break;
 	}
 }
+
+void setNextTesidCircuitBendMode() { setNextFilterMode(); }
 
 void setFilterMode(uint8_t idx) {
 	switch (idx) {
@@ -173,7 +188,8 @@ void save() {
 	writey(preset_data.voice[1].reg_control);
 	writey(preset_data.voice[2].reg_control);
 	temp = 0;
-	temp |= ((int)preset_data.fat_mode) & 0x7;
+	temp |= ((int)preset_data.fat_mode) & kPresetFatModeMask;
+	temp |= (preset_data.tesid_waveform_alternates & TESID_ALT_NOISE_NES) ? kPresetTesidNoiseAltMask : 0x00;
 
 	writey(temp);
 	writey(preset_data.voice[0].fine_base * 255);
@@ -326,6 +342,9 @@ void save() {
 	for (int i = 0; i < 3; i++) {
 		temp |= (preset_data.voice[i].filter_enabled << i);
 	}
+	temp |= (preset_data.tesid_waveform_alternates & 0x07) << 3;
+	temp |= (static_cast<uint8_t>(preset_data.sid_model) & 0x01) << 6;
+	temp |= (static_cast<uint8_t>(preset_data.tesid_srr ? 1 : 0) & 0x01) << 7;
 	writey(temp);
 }
 
@@ -408,7 +427,8 @@ void load(byte number) {
 	}
 
 	temp = ready();
-	preset_data.fat_mode = uint2FatMode(temp & 0x7);
+	preset_data.fat_mode = uint2FatMode(temp);
+	uint8_t tesid_waveform_high_alternates = (temp & kPresetTesidNoiseAltMask) ? TESID_ALT_NOISE_NES : 0;
 
 	preset_data.voice[0].fine_base = ready();
 	preset_data.voice[0].fine_base /= 255;
@@ -642,6 +662,12 @@ void load(byte number) {
 	for (int i = 0; i < 3; i++) {
 		preset_data.voice[i].filter_enabled = ((temp & (0x01 << i)) > 0);
 	}
+	preset_data.tesid_waveform_alternates = ((temp >> 3) & 0x07) | tesid_waveform_high_alternates;
+	preset_data.sid_model = uint1SidModel((temp >> 6) & 0x01);
+	preset_data.tesid_srr = uint1Bool((temp >> 7) & 0x01);
+	if (preset_data.tesid_srr) {
+		preset_data.sid_model = SidModel::MOS8580;
+	}
 
 	bitWrite(preset_data.voice[0].reg_control, 0, 0);
 	bitWrite(preset_data.voice[1].reg_control, 0, 0);
@@ -698,6 +724,10 @@ void load(byte number) {
 
 	sendCC(59, preset_data.cutoff);
 	sendCC(33, preset_data.resonance_base << 6);
+
+	armsidSetAllChipEmulationRuntime(sidModelToArmsidEmulation(preset_data.sid_model));
+	sidSendTesidWaveformAlternates(preset_data.tesid_waveform_alternates);
+	sidSendTesidFilterMode(preset_data.tesid_srr ? TESID_FILTER_MODE_SRR : TESID_FILTER_MODE_NORMAL);
 }
 
 void saveChannels() {

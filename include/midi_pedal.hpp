@@ -45,6 +45,13 @@ class MidiPedalAdapter {
 	    : pedal_down{0}, note_on_callback(note_on_callback), note_off_callback(note_off_callback) {}
 
 	void set_pedal(uint8_t channel, bool pedal) {
+		if (channel > 16) {
+			return;
+		}
+
+		if (this->pedal_down[channel] == pedal) {
+			return;
+		}
 
 		this->pedal_down[channel] = pedal;
 
@@ -71,6 +78,10 @@ class MidiPedalAdapter {
 	}
 
 	void note_on(uint8_t channel, uint8_t note, uint8_t velocity) {
+		if (channel > 16) {
+			return;
+		}
+
 		if (velocity == 0) {
 			note_off(channel, note);
 			return;
@@ -95,6 +106,9 @@ class MidiPedalAdapter {
 	}
 
 	void note_off(uint8_t channel, uint8_t note) {
+		if (channel > 16) {
+			return;
+		}
 
 		// remove note from held array
 		heldNotes[channel].set(note, 0);
@@ -105,9 +119,9 @@ class MidiPedalAdapter {
 	}
 
   private:
-	BooleanArray128 heldNotes[16];
-	BooleanArray128 sustainedNotes[16];
-	bool pedal_down[16];
+	BooleanArray128 heldNotes[17];
+	BooleanArray128 sustainedNotes[17];
+	bool pedal_down[17];
 
 	note_on_callback_t note_on_callback;
 	note_off_callback_t note_off_callback;

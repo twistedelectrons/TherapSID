@@ -151,6 +151,26 @@ void setChipEmulation(byte chip, byte emulation) {
 	sendArmSidCommand(chip, 'E', value);
 }
 
+void armsidSetChipEmulationRuntime(byte chip, byte emulation) {
+	if (chip > 1) {
+		return;
+	}
+
+	const byte chipShift = chip == 0 ? 0 : 4;
+	armsidConfig.emulation.raw =
+	    (armsidConfig.emulation.raw & static_cast<byte>(~(0x0f << chipShift))) | ((emulation & 0x0f) << chipShift);
+
+	signalConfig(chip, true);
+	setChipEmulation(chip, emulation);
+	saveConfigToRAM(chip);
+}
+
+void armsidSetAllChipEmulationRuntime(byte emulation) {
+	for (byte chip = 0; chip < SIDCHIPS && chip < 2; chip++) {
+		armsidSetChipEmulationRuntime(chip, emulation);
+	}
+}
+
 /*
  * ADSR Envelope bug fixed or not
  */

@@ -4,7 +4,9 @@
 #include "arp.h"
 #include "util.hpp"
 #include "ui_controller.h"
+#include "ui.h"
 #include "asid.h"
+#include "armsid.h"
 
 #include "ui_leds.h"
 
@@ -31,6 +33,11 @@ byte presetChordNumber;
 
 static bool saveEngaged;
 static bool noArpAction;
+static bool sidModelChanged;
+static unsigned long arpModePressedAt;
+static constexpr unsigned long kArpModeLongPressMs = 2000;
+static bool asidArpModeHeld;
+static bool asidArpComboHandled;
 static bool
     presetDownDisabled; // temporarily disable button release action if we just entered savemode (individual debounce)
 static bool
@@ -94,6 +101,139 @@ static void shapeButtPressed(uint8_t voice, PresetVoice::Shape shape) {
 	} else {
 		preset_data.voice[voice].filter_enabled ^= 1;
 		filterAssignmentChanged = true;
+	}
+}
+
+static void cancelArpModeDefaultAction() {
+	noArpAction = false;
+	arpModePressedAt = 0;
+}
+
+static bool arpModeLongPressElapsed() {
+	return arpModePressedAt != 0 && millis() - arpModePressedAt >= kArpModeLongPressMs;
+}
+
+static void turnArpOffAndShow() {
+	if (preset_data.arp_mode != 0) {
+		preset_data.arp_mode = 0;
+		sendNoteOff(lastNote, 127, masterChannelOut);
+		arpReset();
+	}
+	show_temp_display(DIGIT_O, DIGIT_F, 500);
+}
+
+void ui_buttons_tick() {
+	if (!arpModeHeld || !noArpAction || !arpModeLongPressElapsed()) {
+		return;
+	}
+
+	if (!ui_state.midiSetup && !ui_state.filterSetupMode && !ui_state.filterModeHeld) {
+		turnArpOffAndShow();
+		cancelArpModeDefaultAction();
+	}
+}
+
+static void showTesidWaveformAltDisplay(uint8_t alternate, bool enabled) {
+	if (!enabled) {
+		show_temp_display(DIGIT_S, DIGIT_D, 500);
+		return;
+	}
+
+	switch (alternate) {
+		case TESID_ALT_SAW_SINE:
+			show_temp_display(DIGIT_S, DIGIT_N, 500);
+			break;
+		case TESID_ALT_TRIANGLE_NES:
+			show_temp_display(DIGIT_N, DIGIT_S, 500);
+			break;
+		case TESID_ALT_SQUARE_BIG:
+			show_temp_display(DIGIT_B, DIGIT_S, 500);
+			break;
+		case TESID_ALT_NOISE_NES:
+			show_temp_display(DIGIT_N, DIGIT_N, 500);
+			break;
+		default:
+			show_temp_display(DIGIT_S, DIGIT_D, 500);
+			break;
+	}
+}
+
+static void toggleTesidWaveformAlternate(uint8_t alternate) {
+	preset_data.tesid_waveform_alternates ^= alternate;
+	preset_data.tesid_waveform_alternates &= 0x0f;
+	sidSendTesidWaveformAlternates(preset_data.tesid_waveform_alternates);
+	showTesidWaveformAltDisplay(alternate, (preset_data.tesid_waveform_alternates & alternate) != 0);
+}
+
+static void showSidModelDisplay(const Preset& preset) {
+	if (preset.tesid_srr) {
+		show_temp_display(DIGIT_C, DIGIT_B, 500);
+	} else {
+		show_temp_display(preset.sid_model == SidModel::MOS6581 ? 6 : 8, 5, 500);
+	}
+}
+
+static byte sidModelToArmsidEmulation(SidModel model) {
+	return model == SidModel::MOS6581 ? ARMSID_EMULATION_6581 : ARMSID_EMULATION_8580;
+}
+
+static void cycleTesidSidModel(void) {
+	if (preset_data.tesid_srr) {
+		preset_data.tesid_srr = false;
+		preset_data.sid_model = SidModel::MOS8580;
+	} else if (preset_data.sid_model == SidModel::MOS8580) {
+		preset_data.sid_model = SidModel::MOS6581;
+	} else {
+		preset_data.sid_model = SidModel::MOS8580;
+		preset_data.tesid_srr = true;
+	}
+
+	armsidSetAllChipEmulationRuntime(sidModelToArmsidEmulation(preset_data.sid_model));
+	sidSendTesidFilterMode(preset_data.tesid_srr ? TESID_FILTER_MODE_SRR : TESID_FILTER_MODE_NORMAL);
+	showSidModelDisplay(preset_data);
+}
+
+static void toggleAsidCutoffAdjustMode() {
+	if (asidState.isCleanMode) {
+		return;
+	}
+
+	asidState.isCutoffAdjustModeScaling = !asidState.isCutoffAdjustModeScaling;
+	show_temp_display(DIGIT_F, asidState.isCutoffAdjustModeScaling ? DIGIT_S : DIGIT_O, 500);
+}
+
+static bool handleAsidArpModeCombo(Button button) {
+	switch (button) {
+		case Button::RECT1:
+		case Button::RECT2:
+		case Button::RECT3:
+			toggleTesidWaveformAlternate(TESID_ALT_SQUARE_BIG);
+			return true;
+
+		case Button::TRI1:
+		case Button::TRI2:
+		case Button::TRI3:
+			toggleTesidWaveformAlternate(TESID_ALT_TRIANGLE_NES);
+			return true;
+
+		case Button::SAW1:
+		case Button::SAW2:
+		case Button::SAW3:
+			toggleTesidWaveformAlternate(TESID_ALT_SAW_SINE);
+			return true;
+
+		case Button::NOISE1:
+		case Button::NOISE2:
+		case Button::NOISE3:
+			toggleTesidWaveformAlternate(TESID_ALT_NOISE_NES);
+			return true;
+
+		case Button::FILTER_MODE:
+			cycleTesidSidModel();
+			return true;
+
+		default:
+			return false;
 	}
 }
 
@@ -312,6 +452,17 @@ bool updateChipSoloStatus() {
 void buttChangedAsid(Button button, bool value) {
 	if (!value) {
 		// Pressed
+		if (button == Button::ARP_MODE) {
+			asidArpModeHeld = true;
+			asidArpComboHandled = false;
+			return;
+		}
+
+		if (asidArpModeHeld && handleAsidArpModeCombo(button)) {
+			asidArpComboHandled = true;
+			return;
+		}
+
 		byte index = indexFromButton(button);
 		byte chip;
 
@@ -392,8 +543,7 @@ void buttChangedAsid(Button button, bool value) {
 				break;
 
 			case Button::ARP_MODE:
-				// Toggle SID filter cutoff scaling method
-				asidToggleCutoffAdjustMode(true);
+				// Handled before chip selection so ARP can also act as a combo modifier.
 				break;
 
 			case Button::PRESET_UP:
@@ -686,7 +836,11 @@ void buttChangedAsid(Button button, bool value) {
 				break;
 
 			case Button::ARP_MODE:
-				asidToggleCutoffAdjustMode(false);
+				if (!asidArpComboHandled) {
+					toggleAsidCutoffAdjustMode();
+				}
+				asidArpModeHeld = false;
+				asidArpComboHandled = false;
 				break;
 
 #ifndef ASID_PROFILER
@@ -736,29 +890,49 @@ void buttChanged(byte number, bool value) {
 
 	if (!value) {
 		//  PRESSED
+		if (button != Button::ARP_MODE && arpModeHeld) {
+			cancelArpModeDefaultAction();
+		}
+
 		switch (button) {
 			case Button::RECT1:
 			case Button::RECT2:
 			case Button::RECT3:
-				shapeButtPressed(index, PresetVoice::PULSE);
+				if (arpModeHeld) {
+					toggleTesidWaveformAlternate(TESID_ALT_SQUARE_BIG);
+				} else {
+					shapeButtPressed(index, PresetVoice::PULSE);
+				}
 				break;
 
 			case Button::TRI1:
 			case Button::TRI2:
 			case Button::TRI3:
-				shapeButtPressed(index, PresetVoice::TRI);
+				if (arpModeHeld) {
+					toggleTesidWaveformAlternate(TESID_ALT_TRIANGLE_NES);
+				} else {
+					shapeButtPressed(index, PresetVoice::TRI);
+				}
 				break;
 
 			case Button::SAW1:
 			case Button::SAW2:
 			case Button::SAW3:
-				shapeButtPressed(index, PresetVoice::SAW);
+				if (arpModeHeld) {
+					toggleTesidWaveformAlternate(TESID_ALT_SAW_SINE);
+				} else {
+					shapeButtPressed(index, PresetVoice::SAW);
+				}
 				break;
 
 			case Button::NOISE1:
 			case Button::NOISE2:
 			case Button::NOISE3:
-				shapeButtPressed(index, PresetVoice::NOISE);
+				if (arpModeHeld) {
+					toggleTesidWaveformAlternate(TESID_ALT_NOISE_NES);
+				} else {
+					shapeButtPressed(index, PresetVoice::NOISE);
+				}
 				break;
 
 			case Button::SYNC1:
@@ -821,6 +995,7 @@ void buttChanged(byte number, bool value) {
 			case Button::ARP_MODE:
 				noArpAction = true;
 				arpModeHeld = true;
+				arpModePressedAt = millis();
 				if (ui_state.midiSetup) {
 					ui_state.midiSetup = 3;
 				}
@@ -830,13 +1005,12 @@ void buttChanged(byte number, bool value) {
 					ui_state.filterSetupMode = false;
 
 					// ignore default action by button release
-					noArpAction = false;
+					cancelArpModeDefaultAction();
 				}
 				break;
 
 			case Button::RETRIG:
 				if (arpModeHeld) {
-					noArpAction = false;
 					autoChordChanged = true;
 					if (autoChord) {
 						for (int i = 128; i > 0; i--) {
@@ -966,9 +1140,14 @@ void buttChanged(byte number, bool value) {
 
 			case Button::FILTER_MODE:
 				fatChanged = false;
+				sidModelChanged = false;
 				filterAssignmentChanged = false;
 				ui_state.filterModeHeld = true;
 				volumeChanged = false;
+				if (arpModeHeld) {
+					sidModelChanged = true;
+					cycleTesidSidModel();
+				}
 				break;
 		}
 	} else {
@@ -990,17 +1169,21 @@ void buttChanged(byte number, bool value) {
 
 			case Button::ARP_MODE:
 				if (ui_state.filterModeHeld) {
-					fatChanged = true;
-					if (preset_data.paraphonic)
-						preset_data.fat_mode = static_cast<FatMode>(((int)preset_data.fat_mode + 1) % 6);
-					else
-						preset_data.fat_mode = static_cast<FatMode>(((int)preset_data.fat_mode + 1) % 5);
+					if (!sidModelChanged) {
+						fatChanged = true;
+						if (preset_data.paraphonic)
+							preset_data.fat_mode = static_cast<FatMode>(((int)preset_data.fat_mode + 1) % 6);
+						else
+							preset_data.fat_mode = static_cast<FatMode>(((int)preset_data.fat_mode + 1) % 5);
+					}
 
 				} else {
 					if (noArpAction) {
 						if (!ui_state.midiSetup) {
 							if (!ui_state.filterSetupMode) {
-								if (!preset_data.paraphonic) {
+								if (arpModeLongPressElapsed()) {
+									turnArpOffAndShow();
+								} else if (!preset_data.paraphonic) {
 									preset_data.arp_mode++;
 									if (preset_data.arp_mode > 7) {
 										preset_data.arp_mode = 0;
@@ -1016,6 +1199,7 @@ void buttChanged(byte number, bool value) {
 				}
 
 				arpModeHeld = false;
+				arpModePressedAt = 0;
 				break;
 
 			case Button::PRESET_UP:
@@ -1063,11 +1247,16 @@ void buttChanged(byte number, bool value) {
 				break;
 
 			case Button::FILTER_MODE:
-				if ((!filterAssignmentChanged) && (!fatChanged)) {
-					setNextFilterMode();
+				if ((!filterAssignmentChanged) && (!fatChanged) && (!sidModelChanged)) {
+					if (preset_data.tesid_srr) {
+						setNextTesidCircuitBendMode();
+					} else {
+						setNextFilterMode();
+					}
 					sendCC(55, map(getFilterModeIdx(), 0, 7, 0, 1023));
 				}
 				ui_state.filterModeHeld = false;
+				sidModelChanged = false;
 
 				break;
 

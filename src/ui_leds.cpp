@@ -85,7 +85,9 @@ void digit(uint8_t channel, uint8_t number) {
 	    0b0111110, // 21 = U
 	    0b0011110, // 22 = J
 	    0b0110111, // 23 = M
-	    0b0000000, // 24 = <blank>
+	    0b0000110, // 24 = I
+	    0b1010100, // 25 = n
+	    0b0000000, // 26 = <blank>
 	};
 	const auto DIGITS_LEN = sizeof(digits) / sizeof(*digits);
 
